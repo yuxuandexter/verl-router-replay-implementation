@@ -1,0 +1,20 @@
+This repository redistributes source code extracted from the "verl-qwen"
+project (https://github.com/ZeonLap/verl-qwen), a fork of verl
+(https://github.com/volcengine/verl).
+
+The redistributed source files are licensed under the Apache License,
+Version 2.0. A full copy of the license is provided in the LICENSE file.
+
+Original NOTICE from the upstream project:
+-------------------------------------------------------------------------------
+Copyright 2023-2024 Bytedance Ltd. and/or its affiliates
+-------------------------------------------------------------------------------
+
+Changes made in this repository (Apache-2.0 sec. 4b):
+  - The files under `src/` and `tests/` are VERBATIM, UNMODIFIED copies of the
+    corresponding files in verl-qwen at the time of extraction. They were
+    gathered here (with their original directory paths preserved) purely as a
+    reference bundle for the MoE routed-experts "router replay" feature.
+  - No upstream source file has been altered.
+  - `README.md` and this `NOTICE` file are new material added by this
+    repository and are not part of the upstream project.

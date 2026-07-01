@@ -1,0 +1,549 @@
+data:
+  tokenizer: null
+  train_files: ~/data/rlhf/gsm8k/train.parquet
+  val_files: ~/data/rlhf/gsm8k/test.parquet
+  prompt_key: messages
+  max_prompt_length: 512
+  max_response_length: 512
+  max_context_length: null
+  gen_batch_size: ${data.train_batch_size}
+  train_batch_size: 1024
+  val_batch_size: null # DEPRECATED: Validation datasets are sent to inference engines as a whole batch, which will schedule the memory themselves
+  num_workers: 1
+  return_raw_input_ids: False  # This should be set to true when the tokenizer between policy and rm differs
+  return_raw_chat: False
+  shuffle: True
+  filter_overlong_prompts: False # for large-scale dataset, filtering overlong prompts could be timeconsuming. You should disable this and set `truncation='left'
+  truncation: error
+  image_key: images
+  lazy_process_data: True
+
+actor_rollout_ref:
+  hybrid_engine: True
+  distributed_timeout_minutes: 60
+  actor_debug_mode: False
+  use_ref_model: True
+  model:
+    path: ~/models/deepseek-llm-7b-chat
+    tokenizer: /home/data/public/eval/eval_ckpt/qwen2_tokenizer_empty_system_force_thinking
+    hf_config: ${actor_rollout_ref.model.path}
+    load_from: 'huggingface'  # huggingface, verl, dist_ckpt
+    use_gptmodel: False # False: only load from huggingface or verl; True: only load from huggingface or dist_ckpt
+    enable_get_args: True # False: build mcore models from TransformerConfig, True: build mcore models from global args
+    external_lib: null
+    moe_router_dtype: null
+    lmhead_dtype: null
+    override_config:
+      model_config: {}
+      moe_config:
+        freeze_moe_router: False
+    enable_gradient_checkpointing: False
+    recompute_num_layers: null
+    moe_layer_recompute: False
+    use_remove_padding: True
+    gradient_checkpointing_kwargs:
+      ## Activation Checkpointing
+      activations_checkpoint_method: null # 'uniform', 'block'; not used with 'selective'
+      # 'uniform' divides the total number of transformer layers and checkpoints the input activation of each chunk
+      # 'block' checkpoints the specified number of layers per pipeline stage at the specified granularity
+      activations_checkpoint_granularity: null # 'selective' or 'full'
+      # 'full' will checkpoint the entire transformer layer and 'selective' only checkpoints memory intensive part of attention
+      activations_checkpoint_num_layers: null # not used with 'selective'
+      recompute_attn_layer: False
+      moe_layer_recompute: False
+      recompute_gdn_conv1d: False
+    is_visual_model: False
+    is_omni_model: False
+    max_pixels: 12845056
+    min_pixels: 3136
+    use_mtp: False # use mtp layer
+  actor:
+    manual_gc: True
+    strategy: megatron  # This is for backward-compatibility
+    enable_megatron_communication_warmup: False # warmup nccl communication
+    enable_linear_attention_warmup: False # warmup linear attention triton kernel
+    multi_shape_warmup: False
+    ppo_mini_batch_size: 256
+    micro_batch_size_per_gpu: null
+    ppo_micro_batch_size: null # will be deprecated, use ppo_micro_batch_size_per_gpu
+    ppo_micro_batch_size_per_gpu: ${actor_rollout_ref.actor.micro_batch_size_per_gpu}
+    use_dynamic_bsz: True
+    use_strict_seqlen_balancing: True
+    ppo_max_token_len_per_gpu: 16384 # n * ${data.max_prompt_length} + ${data.max_response_length}
+    grad_clip: 1.0
+    neg_clip_ratio: 0.2
+    pos_clip_ratio: 0.2
+    neg_clip_ratio2: 10
+    ratio_behav_clamp_max: 5
+    ratio_behav_clamp_min: 0
+    top_entropy_ratio: 1.0 # 只对top k的high entropy tokens计算entropy bonus，20/80下只对top k的high entropy tokens计算pg_loss
+    enable_20_80_rule: False # 是否使用20/80 rule，配合top_entropy_ratio一起使用
+    entropy_coeff: 0.0 # entropy loss的系数
+    target_entropy: 0.4 # 目标entropy值，adaptive调节entropy coeff，低于target增大entropy coeff，高于target减小entropy coeff
+    entropy_coef_lr: 0.1 # adaptive调节entropy coeff，使用的学习率
+    entropy_coef_bias: 0.0 # adaptive调节entropy coeff的负偏移量，entropy_coeff = entropy_coeff - entropy_coef_bias
+    entropy_optim: # daptive调节entropy coeff，使用的adam参数，建议默认值即可
+      beta1: 0.5
+      beta2: 0.95
+    entropy_control: fix # default: [fix, adaptive, two_stage] fix：使用固定的entropy系数，adaptive：使用可调节的entropy系数，two_stage：先fix，后adaptive
+    use_kl_loss: False # True for GRPO
+    use_dp_reduce_loss: False
+    kl_loss_coef: 0.001 # for grpo
+    kl_loss_type: low_var_kl # for grpo
+    reuse_router_logits: False
+    reuse_selected_experts: False
+    old_router_tmp_path: null # null means offload router logits to CPU memory, not local file
+    report_router_kl_loss: False # NOTE: only calculate the last pp's router kl loss, just for debug
+    ppo_epochs: 1
+    data_loader_seed: null
+    shuffle: False
+    ulysses_sequence_parallel_size: 1 # sp size
+    enable_expandable_segments: True
+    use_sequence_loss: False # GSPO即sequence loss形式下的GRPO。注意此时需要修改cliprange的范围（如2e-2～4e-4)。启用GSPO后就无需reuse_router_logits或reuse_selected_experts
+    use_importance_sampling_correction: False # use rollout logprob to correct importance_sampling ratio
+    stop_gradient_for_is_correction: False
+    use_sample_avg_loss: False
+    use_soft_loss: False  # If True, use soft ppo algorithm
+    soft_temperature_neg: 2.0
+    soft_temperature_pos: 2.0
+    use_unbiased_loss: False
+    use_inference_engine_logits: False # 开启后将使用rollout 的logprob作为pi_old 计算IS
+    use_true_token_loss: False
+
+    optim:
+      lr: 1e-6 # learning rate
+      lr_decay_style: constant # ['constant', 'linear', 'cosine', 'inverse-square-root', 'WSD']
+      lr_wsd_decay_style: exponential # ['exponential', 'linear', 'cosine']
+      lr_decay_iters: null # number of iterations to decay learning rate over, if null defaults to total_training_steps
+      lr_wsd_decay_iters: null # number of iterations for the annealing phase in the wsd schedule
+      lr_warmup_fraction: null # fraction of lr-warmup-(iters/samples) to use for warmup (as a float)
+      lr_warmup_iters: 0 # number of iterations to linearly warmup learning rate over.
+      lr_warmup_init: 0.0 # Initial value for learning rate warmup. The scheduler starts warmup from this value.
+      min_lr: 0.0 # Minimum value for learning rate. The scheduler clip values below this threshold.
+      override_opt_param_scheduler: False # Reset the values of the scheduler from input arguments and ignore values from checkpoints.
+      use_checkpoint_opt_param_scheduler: False # Use checkpoint to set the values of the scheduler and ignore input arguments.
+      decoupled_lr: null # Separate learning rate for the input and output layer
+      decoupled_min_lr: null # Minimum value for learning rate for the input and output layer. The scheduler clip values below this threshold
+      weight_decay: 0.01 # Weight decay coefficient for L2 regularization.
+      start_weight_decay: null # Initial weight decay coefficient for L2 regularization.
+      end_weight_decay: null # End of run weight decay coefficient for L2 regularization.
+      weight_decay_incr_style: constant # ['constant', 'linear', 'cosine'], weight decay increment function.
+      clip_grad: 1.0
+      total_training_steps: -1  # must be override by program
+      adam_beta1: 0.9
+      adam_beta2: 0.999
+      adam_eps: 1e-8
+    megatron:
+      tensor_model_parallel_size: 4
+      expert_tensor_parallel_size: null
+      pipeline_model_parallel_size: 1
+      first_pipeline_num_layers: null
+      last_pipeline_num_layers: null
+      expert_model_parallel_size: 1
+      virtual_pipeline_model_parallel_size: null # change VPP interface for parallelism tests
+      context_parallel_size: 1 # strategy: ulysses
+      sequence_parallel: True
+      use_distributed_optimizer: True
+      seed: 1
+      param_offload: True
+      grad_offload: True
+      optimizer_offload: True
+      release_primary_store_on_checkpointing: False
+      accumulate_allreduce_grads_in_fp32: True # bf16 requires accumulate allreduce_grads in fp32
+      bucket_size_mb_in_memory_manager: 1024 # bucket size for cuda memory onload/offloading
+      experts_gradient_scaling: 1.0 # set grad scale for experts
+    load_weight: True
+    checkpoint:
+      contents: ['model', 'optimizer', 'extra']
+      no_load_optim: False
+      async_save: False
+  ref:
+    strategy: megatron
+    megatron:
+      tensor_model_parallel_size: 4
+      expert_tensor_parallel_size: null
+      pipeline_model_parallel_size: 1
+      first_pipeline_num_layers: null
+      last_pipeline_num_layers: null
+      expert_model_parallel_size: 1
+      virtual_pipeline_model_parallel_size: null # change VPP interface for parallelism tests
+      context_parallel_size: 1 # strategy: ulysses
+      sequence_parallel: True
+      use_distributed_optimizer: True
+      seed: 1
+      param_offload: True
+    load_weight: True
+    log_prob_micro_batch_size: null # will be deprecated, use log_prob_micro_batch_size_per_gpu
+    log_prob_micro_batch_size_per_gpu: ${actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu}
+    ppo_mini_batch_size: ${actor_rollout_ref.actor.ppo_mini_batch_size}
+    log_prob_use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+    log_prob_use_strict_seqlen_balancing: ${actor_rollout_ref.actor.use_strict_seqlen_balancing}
+    log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
+    ulysses_sequence_parallel_size: ${actor_rollout_ref.actor.ulysses_sequence_parallel_size} # sp size
+  rollout:
+    name: vllm
+    temperature: 1.0
+    top_k: -1 # 0 for hf rollout, -1 for vllm rollout
+    top_p: 1
+    min_p: 0.0
+    logprobs: 1 # enable record logprobs if > 0
+    enable_return_routed_experts: False
+    repetition_penalty: 1.0
+    presence_penalty: 0.0
+    use_fire_sampling: False # https://arxiv.org/abs/2410.21236
+    prompt_length: ${data.max_prompt_length}  # not use for opensource
+    response_length: ${data.max_response_length}
+    context_length: ${data.max_context_length}
+    param_sync_bucket_size_mb: 8192
+    param_sync_with_overlapped_buckets: True
+    enable_mtp: False
+    enable_eagle: False
+    speculative_num_steps: 3
+    speculative_num_draft_tokens: 4
+    speculative_draft_model_path: ./models/qwen3-30b-coder-eagle3-fp8
+    # for vllm rollout
+    dtype: bfloat16 # should align with FSDP
+    gpu_memory_utilization: 0.5
+    vllm_custom_wake_up: False
+    ignore_eos: False
+    enforce_eager: True
+    free_cache_engine: True
+    limit_images: 2
+    limit_audios: 2
+    load_format: dummy
+    served_model_name: "qwen"
+    tokenizer_path: ${actor_rollout_ref.model.tokenizer}
+    hf_config_path: ${actor_rollout_ref.model.hf_config}
+    attention_backend: "flashinfer"
+    sampling_backend: "flashinfer"
+    tensor_model_parallel_size: 2
+    data_parallel_size: 1 # if dp_size > 1, will enable dp attention and dp lm_head
+    expert_parallel_size: 1 # if using deepep, sglang will set ep_size=tp_size default
+    enable_ep_moe: False  # use ep_moe instead of fused_moe, ep_size = rollout.tp_size
+    enable_deepep_moe: False
+    moe_a2a_backend: "none"
+    deepep_mode: "auto"
+    ep_dispatch_algorithm: "static"
+    ep_num_redundant_experts: 0
+    enable_eplb: False
+    eplb_algorithm: "auto"
+    eplb_rebalance_num_iterations: 5000
+    expert_distribution_recorder_buffer_size: 5000
+    expert_distribution_recorder_mode: "stat"
+    enable_expert_distribution_metrics: False
+    enable_two_batch_overlap: False
+    disable_radix_cache: False
+    disable_cuda_graph: False
+    disable_overlap_schedule: False
+    select_expert_save_dir: ${trainer.default_local_dir}/select_expert
+    init_expert_location: "trivial"
+    max_num_batched_tokens: 8192
+    max_model_len: null
+    max_num_seqs: 1024
+    max_seq_len_to_capture: 8192
+    disable_custom_all_reduce: True
+    num_scheduler_steps: 1
+    torch_compile: False
+    log_prob_micro_batch_size: null # will be deprecated, use log_prob_micro_batch_size_per_gpu
+    log_prob_micro_batch_size_per_gpu: ${actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu}
+    log_prob_use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+    log_prob_use_strict_seqlen_balancing: ${actor_rollout_ref.actor.use_strict_seqlen_balancing}
+    log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
+    disable_log_stats: True
+    enable_chunked_prefill: True # may get higher throughput when set to True. When activated, Please increase max_num_batched_tokens or decrease max_model_len.
+    mask_oov_token: null
+    # for hf rollout
+    do_sample: True
+    # number of responses (i.e. num sample times)
+    n: 1 # > 1 for grpo
+    suppress_special_tokens: []
+    enable_fp32_lm_head: False
+    lazy_process_data: ${data.lazy_process_data}
+
+    partial_rollout: 
+      enable: False
+      strategy: naive # [naive, async]
+      completion_ratio: 0.5 # 一个query至少生成多少个response，被允许用于训练，回归测试下，n//2的size下没有明显性能损失，尚未测试更激进的参数
+      segments: 2 # max_response_length 被切分为多少份
+      alpha: 0.7 # 凑够train batch size的alpha倍就可以用于训练
+      dynamic_chunk_size: False # 为降低推理负载的实验性策略，默认不需要开启。
+      beta: 0.1 # dynamic_chunk_size的参数
+      dynamic_chunk_percentile: 0.5 # dynamic_chunk_size的参数
+      max_version_diff: 2
+      auto_fix_minibatchsize: False # decide whether to fix minibatchsize according to the unstable global batchsize caused by partial rollout
+
+    over_sampling:
+      n: ${actor_rollout_ref.rollout.n}
+      filter_policy: "first-n" # options: first-n, valid-only
+    layer_name_map:
+      qkv_layer_name: qkv
+      gate_proj_layer_name: gate_up
+
+    validate: # validate hparams
+      temperature: 0.6
+      top_k: -1 # 0 for hf rollout, -1 for vllm rollout
+      top_p: 0.95
+      min_p: 0.0
+      repetition_penalty: 1.0
+      presence_penalty: 0.0
+    diversity:
+      enable: False
+      timeout_minutes: 5
+
+critic:
+  rollout_n: ${actor_rollout_ref.rollout.n}
+  strategy: megatron
+  optim:
+    lr: 1e-5
+    lr_decay_style: constant # ['constant', 'linear', 'cosine', 'inverse-square-root', 'WSD']
+    lr_wsd_decay_style: exponential # ['exponential', 'linear', 'cosine']
+    lr_decay_iters: null # number of iterations to decay learning rate over, if null defaults to total_training_steps
+    lr_wsd_decay_iters: null # number of iterations for the annealing phase in the wsd schedule
+    lr_warmup_fraction: null # fraction of lr-warmup-(iters/samples) to use for warmup (as a float)
+    lr_warmup_iters: 0 # number of iterations to linearly warmup learning rate over.
+    lr_warmup_init: 0.0 # Initial value for learning rate warmup. The scheduler starts warmup from this value.
+    min_lr: 0.0 # Minimum value for learning rate. The scheduler clip values below this threshold.
+    override_opt_param_scheduler: False # Reset the values of the scheduler from input arguments and ignore values from checkpoints.
+    use_checkpoint_opt_param_scheduler: False # Use checkpoint to set the values of the scheduler and ignore input arguments.
+    decoupled_lr: null # Separate learning rate for the input and output layer
+    decoupled_min_lr: null # Minimum value for learning rate for the input and output layer. The scheduler clip values below this threshold
+    weight_decay: 0.01 # Weight decay coefficient for L2 regularization.
+    start_weight_decay: null # Initial weight decay coefficient for L2 regularization.
+    end_weight_decay: null # End of run weight decay coefficient for L2 regularization.
+    weight_decay_incr_style: constant # ['constant', 'linear', 'cosine'], weight decay increment function.
+    clip_grad: 1.0
+    total_training_steps: -1  # must be override by program
+  model:
+    path: ~/models/deepseek-llm-7b-chat
+    tokenizer_path: ${critic.model.path}
+    hf_config: ${critic.model.path}
+    load_from: 'huggingface' # huggingface, verl, dist_ckpt
+    use_gptmodel: ${actor_rollout_ref.model.use_gptmodel}
+    enable_get_args: True
+    override_config:
+      model_config: {}
+      moe_config:
+        freeze_moe_router: False
+    external_lib: ${actor_rollout_ref.model.external_lib}
+    enable_gradient_checkpointing: False
+    use_remove_padding: False
+    gradient_checkpointing_kwargs:
+      ## Activation Checkpointing
+      activations_checkpoint_method: null
+      activations_checkpoint_granularity: null
+      activations_checkpoint_num_layers: null
+      recompute_attn_layer: False
+      moe_layer_recompute: False
+      recompute_gdn_conv1d: False
+    max_pixels: 12845056
+    min_pixels: 3136
+  megatron:
+    param_offload: True
+    grad_offload: True
+    optimizer_offload: True
+    tensor_model_parallel_size: 4
+    expert_tensor_parallel_size: null
+    pipeline_model_parallel_size: 1
+    expert_model_parallel_size: 1
+    virtual_pipeline_model_parallel_size: null # change VPP interface for parallelism tests
+    context_parallel_size: 1 # strategy: ulysses
+    sequence_parallel: True
+    use_distributed_optimizer: True
+    accumulate_allreduce_grads_in_fp32: True # bf16 requires accumulate allreduce_grads in fp32
+    bucket_size_mb_in_memory_manager: 1024 # bucket size for cuda memory onload/offloading
+    seed: 1
+  load_weight: True
+  ppo_mini_batch_size: ${actor_rollout_ref.actor.ppo_mini_batch_size}
+  ppo_micro_batch_size: null # will be deprecated, use ppo_micro_batch_size_per_gpu
+  ppo_micro_batch_size_per_gpu: ${actor_rollout_ref.actor.micro_batch_size_per_gpu}
+  forward_micro_batch_size: ${critic.ppo_micro_batch_size}
+  forward_micro_batch_size_per_gpu: ${critic.ppo_micro_batch_size_per_gpu}
+  use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+  ppo_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
+  forward_max_token_len_per_gpu: ${critic.ppo_max_token_len_per_gpu}
+  ulysses_sequence_parallel_size: 1 # sp size
+  ppo_epochs: ${actor_rollout_ref.actor.ppo_epochs}
+  data_loader_seed: ${actor_rollout_ref.actor.data_loader_seed}
+  shuffle: ${actor_rollout_ref.actor.shuffle}
+  grad_clip: 1.0
+  cliprange_value: 0.5
+  kl_ctrl:
+    type: fixed
+    kl_coef: 0.001
+  checkpoint:
+    contents: ['model', 'optimizer', 'extra']
+    no_load_optim: False
+    async_save: False
+
+reward_model:
+  enable: False
+  strategy: megatron
+  megatron:
+    param_offload: True
+    grad_offload: True
+    optimizer_offload: True
+    tensor_model_parallel_size: 4
+    expert_model_parallel_size: 1
+    expert_tensor_parallel_size: null
+    pipeline_model_parallel_size: 1
+    virtual_pipeline_model_parallel_size: null # change VPP interface for parallelism tests
+    context_parallel_size: 1 # strategy: ulysses
+    sequence_parallel: True
+    use_distributed_optimizer: True
+    seed: 1
+  load_weight: True
+  model:
+    input_tokenizer: ${actor_rollout_ref.model.path}  # set this to null if the chat template is identical
+    load_from: 'huggingface'
+    path: ~/models/FsfairX-LLaMA3-RM-v0.1
+    external_lib: ${actor_rollout_ref.model.external_lib}
+    use_remove_padding: False
+  micro_batch_size: null # will be deprecated, use micro_batch_size_per_gpu
+  micro_batch_size_per_gpu: null
+  max_length: null
+  ulysses_sequence_parallel_size: 1 # sp size
+  use_dynamic_bsz: ${critic.use_dynamic_bsz}
+  forward_max_token_len_per_gpu: ${critic.forward_max_token_len_per_gpu}
+  reward_manager: unieval
+  compute_async: False
+
+  enable_overlength_reward: False
+  overlength_reward_coef: 0.5
+  overlength_buffer: 4096
+
+custom_reward_function:
+  path: null
+  name: compute_score
+
+algorithm:
+  gamma: 1.0
+  lam: 1.0
+  adv_estimator: gae
+  kl_penalty: kl  # how to estimate kl divergence
+  kl_ctrl:
+    type: fixed
+    kl_coef: 0.001
+
+  enable_group_filter: False
+  keep_easy: False
+  divide_by_std: True
+  length_penalty_coeff_high: 0.0
+  length_penalty_coeff_low: 0.0
+  high_entropy_proportion_hard: 1.0
+  high_entropy_proportion_easy: 1.0
+  acc_threshold: 1.0
+  only_thinking_penalty: True
+
+  enable_zh_token_ids_penalty: False
+  zh_token_ids_penalty_coef: 1.0
+
+  target_negative_ratio: 0.5
+  balance_negative_samples: False
+
+  use_optimal_reward_baseline: False
+  normalize_adv: False
+
+trainer:
+  balance_batch: True
+  total_epochs: 30
+  total_training_steps: null
+  replace_train_data: True
+  train_shuffle: True
+  val_shuffle: True
+  project_name: verl_examples
+  experiment_name: gsm8k
+  logger: ['console', 'wandb']
+  nnodes: 1
+  n_gpus_per_node: 8
+  save_freq: -1
+  # auto: find the last ckpt to resume. If can't find, start from scratch
+  resume_mode: auto # or disable or resume_path if
+  resume_from_path: True
+  entropy_resume: True
+  test_freq: -1
+  val_before_train: True
+  use_stage_resume: False
+  keep_latest_stage_data_num: 10
+  critic_warmup: 0
+  default_hdfs_dir: null
+  remove_previous_ckpt_in_save: False
+  del_local_ckpt_after_load: False
+  auto_clean_ckpt: False
+  default_local_dir: checkpoints/${trainer.project_name}/${trainer.experiment_name}
+  metrics:
+    min_explain_var: -2
+  enable_overlap_next_rollout: False
+
+# wandb logger
+wandb:
+  disable_code: True
+  _disable_stats: True
+  console: "off"
+
+# offline eval
+offline_eval:
+  enable: False
+  global_steps: 0
+  model_path: null
+  wandb_run_id: null
+  dlc:
+    endpoint: null
+    resource_id: null
+    workspace_id: null
+    job_pod_count: 1
+    job_cpu: 128
+    job_gpu: 8
+    job_memory: "1400Gi"
+    job_gputype: null
+  megatron:
+    tensor_model_parallel_size: ${actor_rollout_ref.actor.megatron.tensor_model_parallel_size}
+    expert_model_parallel_size: ${actor_rollout_ref.actor.megatron.expert_model_parallel_size}
+    pipeline_model_parallel_size: ${actor_rollout_ref.actor.megatron.pipeline_model_parallel_size}
+    virtual_pipeline_model_parallel_size: ${actor_rollout_ref.actor.megatron.virtual_pipeline_model_parallel_size}
+
+# rollout service
+rollout_service:
+  enable: False
+  debug_run: False
+
+  # LB config.
+  lb:
+    impl: default   # default | sgl_router | direct
+    strategy: round_robin
+    served_model_name: ${actor_rollout_ref.rollout.served_model_name}
+    raise_on_status: True
+
+# Special config of all agent
+agent:
+  agent_type: "auto" # auto will create agent from item
+  simple_assistant: {}
+  asyncio_executor_workers: 150 # suggest > max(train_samples_per_step,valid_samples)/num_agent_workers, only useful in qwen_agent_with_context_manager for now
+  asyncio_create_task_concurrency: -1 # used for controlling sglang_server pressure, only available when > 0
+  num_agents_per_rollout_worker: 1 # Number of remote agent workers to launch per rollout worker when rollout_service.lb.impl == "direct"
+  llm_inference_concurrency: 9999
+  swe_agent:
+    listen_port: 0
+    router_url: ""
+    max_turns: 75
+    # max response length for each turn
+    turn_max_length: ${data.max_response_length}
+    client_timeout: 1800
+    client_connect_timeout: 30
+    ignore_content_type_check: False
+  cua_tito:
+    max_turns: 15
+    turn_max_length: ${data.max_response_length}
+    client_timeout: 1800
+    client_connect_timeout: 30
+    check_result_interval: 3
+    rollout_timeout: 4200
+    retry_times: 5
+    history_n: 15
+    # Trajectory/message slicing (align with OSWorld server)
+    enable_traj_slice: False
+    traj_slice_interval: 10
+  qwen_agent:
+    max_turns: 20
+    turn_max_length: ${data.max_response_length}
+    function_list: ""
+
